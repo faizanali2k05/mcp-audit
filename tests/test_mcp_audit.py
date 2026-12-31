@@ -1,4 +1,4 @@
-"""Tests for mcp-audit."""
+"""Tests for mcp-lintguard."""
 
 from __future__ import annotations
 
@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from mcp_audit import LintConfig, find_endpoints, lint_source
-from mcp_audit.cli import main
-from mcp_audit.linter import lint_file
+from mcp_lintguard import LintConfig, find_endpoints, lint_source
+from mcp_lintguard.cli import main
+from mcp_lintguard.linter import lint_file
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
