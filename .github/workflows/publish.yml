@@ -24,10 +24,10 @@ jobs:
       - run: python -m twine check --strict dist/*
       - name: Smoke-test built wheel
         run: |
-          python -m venv /tmp/mcp-audit-release
-          /tmp/mcp-audit-release/bin/python -m pip install --no-deps dist/*.whl
-          /tmp/mcp-audit-release/bin/mcp-audit --version
-          /tmp/mcp-audit-release/bin/mcp-audit tests/fixtures/good_server.py
+          python -m venv /tmp/mcp-lintguard-release
+          /tmp/mcp-lintguard-release/bin/python -m pip install --no-deps dist/*.whl
+          /tmp/mcp-lintguard-release/bin/mcp-lintguard --version
+          /tmp/mcp-lintguard-release/bin/mcp-lintguard tests/fixtures/good_server.py
       - uses: actions/upload-artifact@v4
         with:
           name: python-distributions
