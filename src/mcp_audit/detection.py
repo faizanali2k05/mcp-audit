@@ -15,7 +15,7 @@ FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 
 _ENDPOINT_ATTRS = {"tool", "resource", "prompt"}
 # Parameters that frameworks inject and that are not user-controlled input.
-_INJECTED_PARAMS = {"self", "cls", "ctx", "context"}
+_INJECTED_PARAMS = {"self", "cls"}
 
 
 def _decorator_kind(dec: ast.expr) -> str | None:
@@ -39,6 +39,24 @@ class Endpoint:
         return self.node.name
 
     @property
+    def exposed_name(self) -> str:
+        """Literal registered name, falling back to the Python function name."""
+        if isinstance(self.decorator, ast.Call):
+            for kw in self.decorator.keywords:
+                if (
+                    kw.arg == "name"
+                    and isinstance(kw.value, ast.Constant)
+                    and isinstance(kw.value.value, str)
+                ):
+                    return kw.value.value
+        return self.name
+
+    @property
+    def receiver(self) -> str:
+        target = self.decorator.func if isinstance(self.decorator, ast.Call) else self.decorator
+        return ast.unparse(target.value) if isinstance(target, ast.Attribute) else ""
+
+    @property
     def lineno(self) -> int:
         return self.node.lineno
 
@@ -54,7 +72,17 @@ class Endpoint:
     @property
     def user_params(self) -> list[ast.arg]:
         """Parameters that carry user-controlled input (excludes self/ctx/...)."""
-        return [a for a in self.args if a.arg not in _INJECTED_PARAMS]
+        # A name alone does not prove that the framework injects a context.
+        # Only exclude the conventional Context annotation (best effort).
+        return [
+            a
+            for a in self.args
+            if a.arg not in _INJECTED_PARAMS
+            and not (
+                a.annotation is not None
+                and ast.unparse(a.annotation).strip("'\"").rsplit(".", 1)[-1] == "Context"
+            )
+        ]
 
     @property
     def user_param_names(self) -> set[str]:
