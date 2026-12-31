@@ -26,4 +26,4 @@ jobs:
       - name: Type check (mypy)
         run: mypy src
       - name: Tests
-        run: pytest --cov=mcp_audit
+        run: pytest --cov=mcp_lintguard
