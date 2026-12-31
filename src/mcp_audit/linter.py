@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ast
+import io
 import re
+import tokenize
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -28,7 +30,10 @@ _SKIP_DIRS = {
     ".eggs",
 }
 
-_NOQA_RE = re.compile(r"#\s*noqa(?::\s*(?P<codes>[A-Z0-9,\s]+))?", re.IGNORECASE)
+_NOQA_RE = re.compile(
+    r"^#\s*noqa\b(?:\s*:\s*(?P<codes>MCP\d{3}\b(?:\s*,\s*MCP\d{3}\b)*))?",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -58,15 +63,21 @@ def _enabled(code: str, config: LintConfig) -> bool:
 def _noqa_map(source: str) -> dict[int, set[str] | None]:
     """Map line number -> suppressed codes (None means suppress everything on the line)."""
     out: dict[int, set[str] | None] = {}
-    for i, line in enumerate(source.splitlines(), start=1):
-        m = _NOQA_RE.search(line)
-        if not m:
-            continue
-        codes = m.group("codes")
-        if codes:
-            out[i] = {c.strip().upper() for c in codes.split(",") if c.strip()}
-        else:
-            out[i] = None  # blanket noqa
+    try:
+        tokens = tokenize.generate_tokens(io.StringIO(source).readline)
+        for token in tokens:
+            if token.type != tokenize.COMMENT:
+                continue
+            m = _NOQA_RE.match(token.string)
+            if not m:
+                continue
+            codes = m.group("codes")
+            if codes:
+                out[token.start[0]] = {c.strip().upper() for c in codes.split(",")}
+            elif not token.string[m.end() :].lstrip().startswith(":"):
+                out[token.start[0]] = None
+    except (tokenize.TokenError, IndentationError):
+        pass
     return out
 
 
@@ -111,7 +122,7 @@ def lint_source(path: str, source: str, config: LintConfig) -> list[Diagnostic]:
             message=f"could not parse file: {exc.msg}",
             severity=Severity.ERROR,
         )
-        return [d] if _enabled("MCP000", config) else []
+        return [d]
 
     module = Module(path=path, tree=tree, endpoints=find_endpoints(tree))
     diags = rules.run_all(module, config.min_description_length, config.max_tools)
@@ -123,8 +134,9 @@ def lint_source(path: str, source: str, config: LintConfig) -> list[Diagnostic]:
 
 def lint_file(path: Path, config: LintConfig) -> list[Diagnostic]:
     try:
-        source = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
+        with tokenize.open(path) as handle:
+            source = handle.read()
+    except (OSError, UnicodeError, SyntaxError) as exc:
         return [
             Diagnostic(
                 path=str(path),
@@ -154,13 +166,31 @@ class Report:
 def lint_paths(paths: list[str], config: LintConfig) -> Report:
     files = discover_files(paths)
     all_diags: list[Diagnostic] = []
+    for raw in paths:
+        p = Path(raw)
+        if not p.exists() or (p.is_file() and p.suffix != ".py"):
+            all_diags.append(
+                Diagnostic(raw, 1, 0, "MCP000", "not a Python file or directory", Severity.ERROR)
+            )
+    if not files and not all_diags:
+        all_diags.append(
+            Diagnostic(
+                str(paths[0]) if paths else ".",
+                1,
+                0,
+                "MCP000",
+                "no Python files discovered",
+                Severity.ERROR,
+            )
+        )
     tools = 0
     for f in files:
         try:
-            source = f.read_text(encoding="utf-8")
+            with tokenize.open(f) as handle:
+                source = handle.read()
             tree = ast.parse(source, filename=str(f))
             tools += len([e for e in find_endpoints(tree) if e.kind == "tool"])
-        except (OSError, UnicodeDecodeError, SyntaxError):
+        except (OSError, UnicodeError, SyntaxError):
             pass
         all_diags.extend(lint_file(f, config))
     return Report(diagnostics=all_diags, files_checked=len(files), tools_checked=tools)

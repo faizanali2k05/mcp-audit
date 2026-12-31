@@ -9,6 +9,7 @@ import sys
 from . import __version__
 from .linter import LintConfig, Report, lint_paths, rule_table
 from .models import Severity
+from .sarif import to_sarif
 
 _COLORS = {
     Severity.ERROR: "\033[31m",  # red
@@ -51,7 +52,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--strict", action="store_true", help="exit non-zero on any finding, not just errors."
     )
     p.add_argument(
-        "--format", choices=["text", "json"], default="text", help="output format (default: text)."
+        "--format",
+        choices=["text", "json", "sarif"],
+        default="text",
+        help="output format (default: text).",
     )
     p.add_argument(
         "--min-description-length",
@@ -130,6 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     use_color = (not args.no_color) and sys.stdout.isatty()
     if args.format == "json":
         _print_json(report)
+    elif args.format == "sarif":
+        print(json.dumps(to_sarif(report), indent=2))
     else:
         _print_text(report, use_color)
 
