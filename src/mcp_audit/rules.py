@@ -61,22 +61,81 @@ def _func_name(func: ast.expr) -> str:
     return ".".join(parts)
 
 
-def _tainted_param(node: ast.AST, params: set[str]) -> str | None:
-    """Return the first user param referenced anywhere under ``node``, else None.
+def _scope_nodes(body: Iterable[ast.stmt]) -> Iterable[ast.AST]:
+    """Walk one execution scope, excluding function/class/lambda definitions."""
+    stack: list[ast.AST] = list(reversed(list(body)))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        yield node
+        stack.extend(reversed(list(ast.iter_child_nodes(node))))
 
-    Catches direct use, f-strings, concatenation, .format(), list/tuple args, etc.
-    """
+
+def _import_aliases(nodes: Iterable[ast.AST]) -> dict[str, str]:
+    aliases: dict[str, str] = {}
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                aliases[alias.asname or alias.name.split(".")[0]] = (
+                    alias.name if alias.asname else alias.name.split(".")[0]
+                )
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            for alias in node.names:
+                if alias.name != "*":
+                    aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+    return aliases
+
+
+def _resolve_name(func: ast.expr, aliases: dict[str, str]) -> str:
+    name = _func_name(func)
+    root, sep, tail = name.partition(".")
+    return aliases.get(root, root) + sep + tail
+
+
+def _tainted_param(node: ast.AST | None, taint: dict[str, str]) -> str | None:
+    """Return the source parameter referenced by an expression, if known."""
+    if node is None:
+        return None
     for sub in ast.walk(node):
-        if isinstance(sub, ast.Name) and sub.id in params:
-            return sub.id
+        if isinstance(sub, ast.Name) and sub.id in taint:
+            return taint[sub.id]
     return None
 
 
-def _arg_nodes(call: ast.Call) -> list[ast.expr]:
-    """Positional + keyword argument value nodes, excluding the ``shell`` kwarg."""
-    nodes: list[ast.expr] = list(call.args)
-    nodes.extend(kw.value for kw in call.keywords if kw.arg != "shell")
-    return nodes
+def _local_taint(nodes: list[ast.AST], params: set[str]) -> dict[str, str]:
+    """Conservative, flow-insensitive propagation through simple assignments.
+
+    Retain possible taint across branches. No interprocedural or sanitizer proof.
+    """
+    taint = {name: name for name in sorted(params)}
+    assignments: list[tuple[ast.expr, ast.expr]] = []
+    for node in nodes:
+        if isinstance(node, ast.Assign):
+            assignments.extend((target, node.value) for target in node.targets)
+        elif (
+            isinstance(node, (ast.AnnAssign, ast.NamedExpr, ast.AugAssign))
+            and node.value is not None
+        ):
+            assignments.append((node.target, node.value))
+    changed = True
+    while changed:
+        changed = False
+        for target, value in assignments:
+            if not isinstance(target, ast.Name) or target.id in taint:
+                continue
+            origin = _tainted_param(value, taint)
+            if origin is not None:
+                taint[target.id] = origin
+                changed = True
+    return taint
+
+
+def _argument(call: ast.Call, position: int, *keywords: str) -> ast.expr | None:
+    for kw in call.keywords:
+        if kw.arg in keywords:
+            return kw.value
+    return call.args[position] if position < len(call.args) else None
 
 
 def _has_shell_true(call: ast.Call) -> bool:
@@ -105,14 +164,14 @@ def _is_command_exec(name: str) -> bool:
     last = name.rsplit(".", 1)[-1]
     if name in ("os.system", "os.popen"):
         return True
-    return bool("subprocess" in name and last in _CMD_SUBPROCESS)
+    return name.startswith("subprocess.") and last in _CMD_SUBPROCESS
 
 
 def _is_file_open(name: str) -> bool:
     last = name.rsplit(".", 1)[-1]
-    if name == "open":
+    if name in ("open", "builtins.open", "io.open"):
         return True
-    if last in _FILE_ATTRS:
+    if last in _FILE_ATTRS or last == "open":
         return True
     return bool(name.startswith("os.") and last in _OS_FILE_ATTRS)
 
@@ -132,6 +191,7 @@ def check_quality(module: Module, min_description_length: int, max_tools: int) -
     out: list[Diagnostic] = []
     path = module.path
 
+    registered: set[tuple[str, str]] = set()
     for ep in module.endpoints:
         desc = ep.description()
         if not desc or not desc.strip():
@@ -165,7 +225,7 @@ def check_quality(module: Module, min_description_length: int, max_tools: int) -
             continue
 
         # MCP006 generic name
-        if ep.name.lower() in _GENERIC_NAMES:
+        if ep.exposed_name.lower() in _GENERIC_NAMES:
             out.append(
                 _diag(
                     ep,
@@ -173,10 +233,27 @@ def check_quality(module: Module, min_description_length: int, max_tools: int) -
                     ep.lineno,
                     ep.col,
                     "MCP006",
-                    f"tool name '{ep.name}' is generic; use a specific, descriptive name.",
+                    f"tool name '{ep.exposed_name}' is generic; use a specific, descriptive name.",
                     Severity.WARNING,
                 )
             )
+
+        # MCP008 duplicate registered name on the same server expression.
+        key = (ep.receiver, ep.exposed_name)
+        if key in registered:
+            out.append(
+                _diag(
+                    ep,
+                    path,
+                    ep.lineno,
+                    ep.col,
+                    "MCP008",
+                    f"duplicate tool name '{ep.exposed_name}' on '{ep.receiver}'; "
+                    "choose a unique registered name.",
+                    Severity.WARNING,
+                )
+            )
+        registered.add(key)
 
         # MCP003 param type annotations
         for a in ep.user_params:
@@ -246,16 +323,19 @@ def check_quality(module: Module, min_description_length: int, max_tools: int) -
 
 
 # --------------------------------------------------------------------------- #
-# Security rules (MCP1xx) — tools only
+# Security rules (MCP1xx) — MCP endpoints
 # --------------------------------------------------------------------------- #
 def check_security(module: Module) -> list[Diagnostic]:
     out: list[Diagnostic] = []
     path = module.path
 
-    for ep in module.tools:
-        params = ep.user_param_names
-        for call in (n for n in ast.walk(ep.node) if isinstance(n, ast.Call)):
-            name = _func_name(call.func)
+    module_aliases = _import_aliases(_scope_nodes(module.tree.body))
+    for ep in module.endpoints:
+        nodes = list(_scope_nodes(ep.node.body))
+        taint = _local_taint(nodes, ep.user_param_names)
+        aliases = module_aliases | _import_aliases(nodes)
+        for call in (n for n in nodes if isinstance(n, ast.Call)):
+            name = _resolve_name(call.func, aliases)
             if not name:
                 continue
             line, col = call.lineno, call.col_offset
@@ -269,15 +349,12 @@ def check_security(module: Module) -> list[Diagnostic]:
                             line,
                             col,
                             "MCP105",
-                            f"tool '{ep.name}' calls {name} with shell=True; avoid the shell "
-                            f"or pass an argument list.",
+                            f"{ep.kind} '{ep.name}' calls {name} with shell=True; "
+                            "avoid shell execution.",
                             Severity.ERROR,
                         )
                     )
-                p = _tainted_param(
-                    ast.Module(body=[ast.Expr(a) for a in _arg_nodes(call)], type_ignores=[]),
-                    params,
-                )
+                p = _tainted_param(_argument(call, 0, "args", "command", "cmd"), taint)
                 if p is not None:
                     out.append(
                         _diag(
@@ -286,16 +363,21 @@ def check_security(module: Module) -> list[Diagnostic]:
                             line,
                             col,
                             "MCP101",
-                            f"tool '{ep.name}': parameter '{p}' flows into {name}; possible "
+                            f"{ep.kind} '{ep.name}': parameter '{p}' flows into {name}; possible "
                             f"command injection. Validate input or avoid shell execution.",
                             Severity.ERROR,
                         )
                     )
 
-            elif name in ("eval", "exec", "compile"):
-                p = _tainted_param(
-                    ast.Module(body=[ast.Expr(a) for a in call.args], type_ignores=[]), params
-                )
+            elif name in (
+                "eval",
+                "exec",
+                "compile",
+                "builtins.eval",
+                "builtins.exec",
+                "builtins.compile",
+            ):
+                p = _tainted_param(_argument(call, 0, "source", "object"), taint)
                 if p is not None:
                     out.append(
                         _diag(
@@ -304,15 +386,47 @@ def check_security(module: Module) -> list[Diagnostic]:
                             line,
                             col,
                             "MCP102",
-                            f"tool '{ep.name}': parameter '{p}' flows into {name}(); possible "
+                            f"{ep.kind} '{ep.name}': parameter '{p}' flows into {name}(); possible "
                             f"code injection.",
                             Severity.ERROR,
                         )
                     )
 
+            elif name in {
+                "pickle.load",
+                "pickle.loads",
+                "dill.load",
+                "dill.loads",
+                "cloudpickle.load",
+                "cloudpickle.loads",
+                "yaml.unsafe_load",
+            }:
+                p = _tainted_param(_argument(call, 0, "data", "file", "stream"), taint)
+                if p is not None:
+                    out.append(
+                        _diag(
+                            ep,
+                            path,
+                            line,
+                            col,
+                            "MCP106",
+                            f"{ep.kind} '{ep.name}': parameter '{p}' reaches {name}; "
+                            "avoid unsafe deserialization of untrusted input.",
+                            Severity.ERROR,
+                        )
+                    )
+
             elif _is_file_open(name):
-                first = call.args[0] if call.args else None
-                p = _tainted_param(first, params) if first is not None else None
+                last = name.rsplit(".", 1)[-1]
+                if isinstance(call.func, ast.Attribute) and (
+                    last in _FILE_ATTRS
+                    or (last == "open" and name not in ("builtins.open", "io.open"))
+                ):
+                    p = _tainted_param(call.func.value, taint)
+                else:
+                    p = _tainted_param(_argument(call, 0, "file", "path", "src"), taint)
+                    if p is None and last in ("rename", "replace"):
+                        p = _tainted_param(_argument(call, 1, "dst"), taint)
                 if p is not None:
                     out.append(
                         _diag(
@@ -321,17 +435,15 @@ def check_security(module: Module) -> list[Diagnostic]:
                             line,
                             col,
                             "MCP103",
-                            f"tool '{ep.name}': parameter '{p}' is used as a filesystem path "
+                            f"{ep.kind} '{ep.name}': parameter '{p}' is used as a filesystem path "
                             f"in {name}; possible path traversal. Resolve and confine the path.",
                             Severity.WARNING,
                         )
                     )
 
             elif _is_http(name):
-                p = _tainted_param(
-                    ast.Module(body=[ast.Expr(a) for a in _arg_nodes(call)], type_ignores=[]),
-                    params,
-                )
+                position = 1 if name.rsplit(".", 1)[-1] == "request" else 0
+                p = _tainted_param(_argument(call, position, "url"), taint)
                 if p is not None:
                     out.append(
                         _diag(
@@ -340,7 +452,7 @@ def check_security(module: Module) -> list[Diagnostic]:
                             line,
                             col,
                             "MCP104",
-                            f"tool '{ep.name}': parameter '{p}' is used as a request URL in "
+                            f"{ep.kind} '{ep.name}': parameter '{p}' is used as a request URL in "
                             f"{name}; possible SSRF. Allowlist hosts before fetching.",
                             Severity.WARNING,
                         )
