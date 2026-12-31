@@ -58,7 +58,13 @@ RULES: dict[str, Rule] = {
     r.code: r
     for r in [
         # ---- parse ----
-        Rule("MCP000", "syntax-error", "quality", Severity.ERROR, "File could not be parsed."),
+        Rule(
+            "MCP000",
+            "syntax-error",
+            "quality",
+            Severity.ERROR,
+            "Input could not be discovered, read or parsed.",
+        ),
         # ---- quality ----
         Rule(
             "MCP001",
@@ -109,6 +115,13 @@ RULES: dict[str, Rule] = {
             Severity.INFO,
             "File defines many tools; large tool counts degrade selection accuracy.",
         ),
+        Rule(
+            "MCP008",
+            "duplicate-tool-name",
+            "quality",
+            Severity.WARNING,
+            "Multiple tools declare the same registered name on the same server expression.",
+        ),
         # ---- security ----
         Rule(
             "MCP101",
@@ -144,6 +157,13 @@ RULES: dict[str, Rule] = {
             "security",
             Severity.ERROR,
             "subprocess call uses shell=True inside a tool.",
+        ),
+        Rule(
+            "MCP106",
+            "unsafe-deserialization",
+            "security",
+            Severity.ERROR,
+            "User-controlled input reaches an unsafe deserialization call.",
         ),
     ]
 }
