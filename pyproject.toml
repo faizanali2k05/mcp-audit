@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "mcp-audit"
+name = "mcp-lintguard"
 version = "0.1.0"
 description = "Static linter and security scanner for MCP (Model Context Protocol) servers."
 readme = "README.md"
@@ -37,7 +37,7 @@ Issues = "https://github.com/faizanali2k05/mcp-audit/issues"
 Changelog = "https://github.com/faizanali2k05/mcp-audit/blob/main/CHANGELOG.md"
 
 [project.scripts]
-mcp-audit = "mcp_audit.cli:main"
+mcp-lintguard = "mcp_lintguard.cli:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "mypy>=1.10"]
@@ -46,7 +46,7 @@ dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "mypy>=1.10"]
 include = ["/src", "/tests", "/README.md", "/LICENSE", "/CHANGELOG.md", "/pyproject.toml"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/mcp_audit"]
+packages = ["src/mcp_lintguard"]
 
 [tool.ruff]
 extend-exclude = ["tests/fixtures"]
@@ -62,7 +62,7 @@ testpaths = ["tests"]
 addopts = "-ra"
 
 [tool.coverage.run]
-source = ["mcp_audit"]
+source = ["mcp_lintguard"]
 branch = true
 
 [tool.mypy]

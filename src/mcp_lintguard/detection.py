@@ -1,6 +1,6 @@
 """Detect MCP tool / resource / prompt definitions from a parsed AST.
 
-mcp-audit is a *static* analyzer: it never imports user code. It recognises the
+mcp-lintguard is a *static* analyzer: it never imports user code. It recognises the
 FastMCP / MCP-SDK decorator convention, where endpoints are declared with a
 decorator whose attribute is ``tool``, ``resource`` or ``prompt`` — for example
 ``@mcp.tool``, ``@mcp.tool(...)``, ``@app.tool()`` or ``@server.resource(...)``.

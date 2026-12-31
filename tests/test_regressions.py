@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from mcp_audit import LintConfig, lint_source
-from mcp_audit.cli import main
-from mcp_audit.linter import lint_paths
+from mcp_lintguard import LintConfig, lint_source
+from mcp_lintguard.cli import main
+from mcp_lintguard.linter import lint_paths
 
 
 def findings(body: str, imports: str = "", param: str = "value: str") -> set[str]:
@@ -102,7 +102,7 @@ def test_sarif_format(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Non
     output = json.loads(capsys.readouterr().out)
     assert output["version"] == "2.1.0"
     run = output["runs"][0]
-    assert run["tool"]["driver"]["name"] == "mcp-audit"
+    assert run["tool"]["driver"]["name"] == "mcp-lintguard"
     result = next(item for item in run["results"] if item["ruleId"] == "MCP001")
     assert result["level"] == "error"
     assert result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"].endswith(

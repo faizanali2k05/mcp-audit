@@ -197,7 +197,7 @@ def lint_paths(paths: list[str], config: LintConfig) -> Report:
 
 
 def rule_table() -> list[str]:
-    """Human-readable list of all rules (for `mcp-audit --list-rules`)."""
+    """Human-readable list of all rules (for `mcp-lintguard --list-rules`)."""
     lines = []
     for code, rule in RULES.items():
         lines.append(f"{code}  [{rule.severity.value:<7}] {rule.category:<8} {rule.summary}")

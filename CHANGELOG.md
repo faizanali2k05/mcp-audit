@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- Rename the distribution, CLI, and import namespace to mcp-lintguard / mcp_lintguard before the first PyPI release.
 ### Added
 - SARIF 2.1.0 output for code scanning.
 - MCP008 duplicate registered names and MCP106 unsafe deserialization checks.

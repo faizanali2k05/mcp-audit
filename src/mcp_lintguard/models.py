@@ -1,4 +1,4 @@
-"""Core data models for mcp-audit: diagnostics, severities, and the rule registry."""
+"""Core data models for mcp-lintguard: diagnostics, severities, and the rule registry."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ class Rule:
     summary: str
 
 
-# Central registry — the single source of truth for every rule mcp-audit ships.
+# Central registry — the single source of truth for every rule mcp-lintguard ships.
 RULES: dict[str, Rule] = {
     r.code: r
     for r in [

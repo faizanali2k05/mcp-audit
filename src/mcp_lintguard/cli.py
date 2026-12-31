@@ -1,4 +1,4 @@
-"""Command-line interface for mcp-audit."""
+"""Command-line interface for mcp-lintguard."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def _split_codes(value: str | None) -> frozenset[str]:
 
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="mcp-audit",
+        prog="mcp-lintguard",
         description="Static linter and security scanner for MCP (Model Context Protocol) servers.",
     )
     p.add_argument(
@@ -73,7 +73,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--no-color", action="store_true", help="disable coloured output.")
     p.add_argument("--list-rules", action="store_true", help="print all rules and exit.")
-    p.add_argument("--version", action="version", version=f"mcp-audit {__version__}")
+    p.add_argument("--version", action="version", version=f"mcp-lintguard {__version__}")
     return p
 
 

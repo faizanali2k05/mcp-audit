@@ -57,7 +57,7 @@ def to_sarif(report: Report) -> dict[str, object]:
             {
                 "tool": {
                     "driver": {
-                        "name": "mcp-audit",
+                        "name": "mcp-lintguard",
                         "version": __version__,
                         "informationUri": "https://github.com/faizanali2k05/mcp-audit",
                         "rules": rules,

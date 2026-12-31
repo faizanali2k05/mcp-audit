@@ -1,14 +1,14 @@
-# mcp-audit
+# mcp-lintguard
 
 **A static linter and security scanner for [MCP](https://modelcontextprotocol.io) (Model Context Protocol) servers.**
 
-[![PyPI version](https://img.shields.io/pypi/v/mcp-audit?color=blue&logo=pypi&logoColor=white)](https://pypi.org/project/mcp-audit/)
-[![Python versions](https://img.shields.io/pypi/pyversions/mcp-audit)](https://pypi.org/project/mcp-audit/)
+[![PyPI version](https://img.shields.io/pypi/v/mcp-lintguard?color=blue&logo=pypi&logoColor=white)](https://pypi.org/project/mcp-lintguard/)
+[![Python versions](https://img.shields.io/pypi/pyversions/mcp-lintguard)](https://pypi.org/project/mcp-lintguard/)
 [![CI](https://github.com/faizanali2k05/mcp-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/faizanali2k05/mcp-audit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
-`mcp-audit` reads your MCP server's **source code** and flags two classes of problem before they ship:
+`mcp-lintguard` reads your MCP server's **source code** and flags two classes of problem before they ship:
 
 - **Tool-quality issues** that make models pick the wrong tool — missing or thin descriptions, untyped parameters, weak schemas, generic names.
 - **Security anti-patterns** that turn a tool into an attack surface — command injection, code injection (`eval`/`exec`), path traversal, SSRF, and unsafe deserialization from user-controlled endpoint input.
@@ -26,30 +26,32 @@ pip install git+https://github.com/faizanali2k05/mcp-audit.git
 After publication, install the distribution from PyPI:
 
 ```bash
-pip install mcp-audit
-# or: uv tool install mcp-audit
+pip install mcp-lintguard
+# or: uv tool install mcp-lintguard
 ```
+
+The Python import namespace is `mcp_lintguard`.
 
 ## Usage
 
 ```bash
 # lint the current project
-mcp-audit
+mcp-lintguard
 
 # lint specific paths
-mcp-audit src/ server.py
+mcp-lintguard src/ server.py
 
 # security rules only
-mcp-audit --select security
+mcp-lintguard --select security
 
 # machine-readable output for tooling
-mcp-audit --format json
+mcp-lintguard --format json
 
 # SARIF 2.1.0 for code scanning
-mcp-audit --format sarif src/ > mcp-audit.sarif
+mcp-lintguard --format sarif src/ > mcp-lintguard.sarif
 
 # fail CI on warnings too, not just errors
-mcp-audit --strict
+mcp-lintguard --strict
 ```
 
 Example output:
@@ -63,7 +65,7 @@ server.py:11:0: MCP006 tool name 'run' is generic; use a specific, descriptive n
 3 error(s), 4 warning(s), 1 info across 1 file(s), 5 tool(s).
 ```
 
-`mcp-audit` exits non-zero when an error is found (or on any finding with
+`mcp-lintguard` exits non-zero when an error is found (or on any finding with
 `--strict`). Missing inputs, unreadable files, empty scans and syntax failures
 also fail the scan, even when selecting only security rules.
 
@@ -87,7 +89,7 @@ also fail the scan, even when selecting only security rules.
 | MCP105 | error | security | `subprocess` called with `shell=True` inside an endpoint |
 | MCP106 | error | security | Untrusted input passed to pickle-like or explicitly unsafe YAML deserialization |
 
-Run `mcp-audit --list-rules` to print this table from the CLI.
+Run `mcp-lintguard --list-rules` to print this table from the CLI.
 
 ### Suppressing a finding
 
@@ -99,7 +101,7 @@ def legacy(cmd: str) -> str:  # noqa: MCP101
     ...
 ```
 
-Or ignore a rule project-wide: `mcp-audit --ignore MCP005,MCP007`.
+Or ignore a rule project-wide: `mcp-lintguard --ignore MCP005,MCP007`.
 
 ## How it works
 
@@ -119,7 +121,7 @@ and supplement static review with runtime controls and testing.
 ## Use in CI (GitHub Actions)
 
 ```yaml
-name: mcp-audit
+name: mcp-lintguard
 on: [push, pull_request]
 jobs:
   audit:
@@ -129,18 +131,18 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install git+https://github.com/faizanali2k05/mcp-audit.git
-      - run: mcp-audit src/
+      - run: mcp-lintguard src/
 ```
 
 ## Where it fits
 
-`mcp-audit` is a **static, author-side** tool: it audits the code you're writing. It's complementary to runtime scanners that inspect installed servers' behaviour — use `mcp-audit` in your own repo's CI, and a runtime scanner when consuming third-party servers.
+`mcp-lintguard` is a **static, author-side** tool: it audits the code you're writing. It's complementary to runtime scanners that inspect installed servers' behaviour — use `mcp-lintguard` in your own repo's CI, and a runtime scanner when consuming third-party servers.
 
 ### Publish a release
 
 The repository includes a manually triggered GitHub Actions workflow,
 `.github/workflows/publish.yml`. Configure a pending PyPI Trusted Publisher
-for owner `faizanali2k05`, repository `mcp-audit`, workflow `publish.yml`,
+for project `mcp-lintguard`, owner `faizanali2k05`, repository `mcp-audit`, workflow `publish.yml`,
 and environment `pypi`. Protect that environment, confirm package-name
 availability, and trigger the workflow from `main` only after reviewing the
 tests and version. See [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/).

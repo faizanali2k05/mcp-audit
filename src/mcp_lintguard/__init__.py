@@ -1,4 +1,4 @@
-"""mcp-audit: a static linter and security scanner for MCP servers."""
+"""mcp-lintguard: a static linter and security scanner for MCP servers."""
 
 from __future__ import annotations
 
